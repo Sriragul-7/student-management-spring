@@ -1,9 +1,19 @@
 package com.sriragul.studentmanagement.service;
 
+import com.sriragul.studentmanagement.specification.StudentSpecification;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+
+import com.sriragul.studentmanagement.dto.StudentRequestDTO;
+import com.sriragul.studentmanagement.dto.StudentResponseDTO;
 import com.sriragul.studentmanagement.entity.Student;
-import com.sriragul.studentmanagement.repository.StudentRepository;
-import org.springframework.stereotype.Service;
+import com.sriragul.studentmanagement.exception.DuplicateEmailException;
 import com.sriragul.studentmanagement.exception.StudentNotFoundException;
+import com.sriragul.studentmanagement.repository.StudentRepository;
+
+import org.springframework.stereotype.Service;
 
 import java.util.List;
 
@@ -16,36 +26,106 @@ public class StudentService {
         this.studentRepository = studentRepository;
     }
 
-    public Student createStudent(Student student) {
-        return studentRepository.save(student);
+    public StudentResponseDTO createStudent(StudentRequestDTO requestDTO) {
+
+        Student student = new Student();
+
+        student.setName(requestDTO.getName());
+        student.setEmail(requestDTO.getEmail());
+        student.setDepartment(requestDTO.getDepartment());
+        student.setCgpa(requestDTO.getCgpa());
+
+        if (studentRepository.existsByEmail(requestDTO.getEmail())) {
+            throw new DuplicateEmailException(
+                    "Email already exists: " + requestDTO.getEmail());
+        }
+
+        Student savedStudent = studentRepository.save(student);
+
+        return convertToResponseDTO(savedStudent);
     }
 
-    public List<Student> getAllStudents() {
-        return studentRepository.findAll();
+    public List<StudentResponseDTO> getAllStudents() {
+
+        return studentRepository.findAll()
+                .stream()
+                .map(this::convertToResponseDTO)
+                .toList();
     }
 
-    public Student getStudentById(Long id) {
-        return studentRepository.findById(id)
-                .orElseThrow(() -> new StudentNotFoundException("Student not found with id: " + id));
+    public StudentResponseDTO getStudentById(Long id) {
+
+        Student student = findStudentById(id);
+
+        return convertToResponseDTO(student);
     }
 
-    public Student updateStudent(Long id, Student updatedStudent) {
+    public StudentResponseDTO updateStudent(
+            Long id,
+            StudentRequestDTO requestDTO) {
 
-        Student existingStudent = studentRepository.findById(id)
-                .orElseThrow(() -> new StudentNotFoundException("Student not found with id: " + id));
-        existingStudent.setName(updatedStudent.getName());
-        existingStudent.setEmail(updatedStudent.getEmail());
-        existingStudent.setDepartment(updatedStudent.getDepartment());
-        existingStudent.setCgpa(updatedStudent.getCgpa());
+        Student existingStudent = findStudentById(id);
 
-        return studentRepository.save(existingStudent);
+        existingStudent.setName(requestDTO.getName());
+        existingStudent.setEmail(requestDTO.getEmail());
+        existingStudent.setDepartment(requestDTO.getDepartment());
+        existingStudent.setCgpa(requestDTO.getCgpa());
+
+        if (studentRepository.existsByEmailAndIdNot(
+                requestDTO.getEmail(),
+                id)) {
+
+            throw new DuplicateEmailException(
+                    "Email already exists: " + requestDTO.getEmail());
+        }
+
+        Student updatedStudent = studentRepository.save(existingStudent);
+
+        return convertToResponseDTO(updatedStudent);
     }
 
     public void deleteStudent(Long id) {
 
-        Student existingStudent = studentRepository.findById(id)
-                .orElseThrow(() -> new StudentNotFoundException("Student not found with id: " + id));
-        studentRepository.delete(existingStudent);
+        Student student = findStudentById(id);
+
+        studentRepository.delete(student);
     }
 
+    private Student findStudentById(Long id) {
+
+        return studentRepository.findById(id)
+                .orElseThrow(() -> new StudentNotFoundException(
+                        "Student not found with id: " + id));
+    }
+
+    private StudentResponseDTO convertToResponseDTO(Student student) {
+
+        return new StudentResponseDTO(
+                student.getId(),
+                student.getName(),
+                student.getEmail(),
+                student.getDepartment(),
+                student.getCgpa());
+    }
+
+    public Page<StudentResponseDTO> searchStudents(
+        String name,
+        String department,
+        Double minCgpa,
+        Double maxCgpa,
+        Pageable pageable) {
+
+    Specification<Student> specification =
+            StudentSpecification.hasName(name)
+                    .and(StudentSpecification.hasDepartment(department))
+                    .and(StudentSpecification.hasMinimumCgpa(minCgpa))
+                    .and(StudentSpecification.hasMaximumCgpa(maxCgpa));
+
+    return studentRepository
+            .findBy(
+                    specification,
+                    query -> query.page(pageable)
+            )
+            .map(this::convertToResponseDTO);
+}
 }

@@ -41,4 +41,17 @@ public class GlobalExceptionHandler {
                 errors,
                 HttpStatus.BAD_REQUEST);
     }
+
+    @ExceptionHandler(DuplicateEmailException.class)
+    public ResponseEntity<Map<String, String>> handleDuplicateEmail(
+            DuplicateEmailException exception) {
+
+        Map<String, String> error = new HashMap<>();
+
+        error.put("message", exception.getMessage());
+
+        return new ResponseEntity<>(
+                error,
+                HttpStatus.CONFLICT);
+    }
 }
